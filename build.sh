@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP=SysPulse
-VERSION="v1.2"
+VERSION="v1.3"
 BUILD=build
 APPDIR="$BUILD/$APP.app"
 ARCH="$(uname -m)"

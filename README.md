@@ -9,17 +9,6 @@ Aucun agent à installer côté serveur (`/proc`, `/sys`, `awk`, `sed`, `tr`, `s
 aucune dépendance côté Mac (`swiftc` des Command Line Tools, pas de Xcode, pas de
 signature Apple).
 
-## Installation depuis GitHub
-
-```bash
-git clone https://github.com/gringo1er-rgb/syspulse.git
-cd syspulse && ./build.sh
-```
-
-Prérequis : macOS 13+, Command Line Tools (`xcode-select --install`), et un accès
-SSH **par clé, sans mot de passe** depuis ce Mac vers le serveur surveillé.
-Chaque Mac garde son propre `~/.syspulse/config.json`.
-
 ## Installer / compiler
 
 ```bash
@@ -87,6 +76,17 @@ La hauteur du widget s'ajuste **toute seule** au nombre de mesures cochées
 (≈ 96 px par panneau à la taille moyenne) ; le coin haut-gauche reste fixe.
 La connexion SSH doit être **sans mot de passe** (clé ou agent) : l'app lance
 `ssh -o BatchMode=yes`, un hôte qui réclame un mot de passe reste « déconnecté ».
+
+## Échelle de temps et défilement
+
+Chaque relevé occupe **1 pixel de large** (2 pixels quand l'intervalle est d'au
+moins 5 s), et **le dernier point est toujours collé au bord droit** du panneau,
+repère `maintenant`. Le bord gauche porte l'étiquette du passé réellement visible
+(`−12 min`). Une fenêtre de 446 px à 2 s couvre donc ~15 minutes : au-delà,
+l'histoire défile vers la gauche et sort du graphique, au lieu de s'étaler quand
+elle est courte ou de s'écraser quand elle est longue. Le pied résume
+`fenêtre N min · historique M min` (l'historique conservé en mémoire reste
+3600 points, soit ~2 h à 2 s).
 
 ## Utilisation
 

@@ -11,7 +11,7 @@ import AppKit
 // faut qu'un shell POSIX, awk, /proc et /sys — aucun agent à installer.
 // ==========================================================================
 
-let APP_VERSION = "v1.2"
+let APP_VERSION = "v1.3"
 let MAX_POINTS = 3600
 let CONFIG_DIR = NSHomeDirectory() + "/.syspulse"
 let CONFIG_PATH = CONFIG_DIR + "/config.json"
@@ -474,6 +474,8 @@ final class GraphsView: NSView {
     var statusOK = false
     var footLeft = ""
     var footRight = ""
+    var timeLeft = ""
+    var pxPerSample: CGFloat = 1
 
     static let headerH: CGFloat = 40
     static let footerH: CGFloat = 16
@@ -525,14 +527,16 @@ final class GraphsView: NSView {
         let multi = p.lines.count > 1
         for line in p.lines {
             guard line.series.count >= 2 else { continue }
-            let cap = max(2, Int(r.width))
-            let arr = Array(line.series.suffix(cap))
-            let step = r.width / CGFloat(arr.count - 1)
+            let arr = Array(line.series.suffix(max(2, Int(r.width / max(0.5, pxPerSample)))))
+            let step = pxPerSample
+            // Le dernier point touche toujours le bord droit : la courbe défile
+            // vers la gauche au lieu de s'étaler sur toute la largeur.
+            let xStart = r.maxX - step * CGFloat(arr.count - 1)
             let curve = NSBezierPath()
             let fill = NSBezierPath()
-            fill.move(to: NSPoint(x: r.minX, y: r.minY))
+            fill.move(to: NSPoint(x: xStart, y: r.minY))
             for (i, v) in arr.enumerated() {
-                let x = r.minX + step * CGFloat(i)
+                let x = xStart + step * CGFloat(i)
                 let frac = p.scaleMax > 0 ? max(0, min(1, v / p.scaleMax)) : 0
                 let y = r.minY + r.height * CGFloat(frac)
                 if i == 0 { curve.move(to: NSPoint(x: x, y: y)) } else { curve.line(to: NSPoint(x: x, y: y)) }
@@ -572,6 +576,13 @@ final class GraphsView: NSView {
         if !p.foot.isEmpty {
             text(p.foot, at: NSPoint(x: r.minX + 8, y: r.minY + 4), size: 8.5,
                  color: NSColor(white: 1, alpha: 0.35))
+        }
+        // Échelle de temps : le bord droit est « maintenant », la courbe glisse vers la gauche.
+        if !timeLeft.isEmpty {
+            text(timeLeft, at: NSPoint(x: r.minX + 8, y: r.minY + 16), size: 8.5,
+                 color: NSColor(white: 1, alpha: 0.3))
+            textRight("maintenant", rightX: r.maxX - 8, y: r.minY + 16, size: 8.5,
+                      color: NSColor(white: 1, alpha: 0.3), mono: false)
         }
     }
 
@@ -784,8 +795,17 @@ final class Monitor: NSObject {
         v.statusOK = statusOK
         let hadTemps = !v.panes.isEmpty
         v.panes = buildPanes()
+        // 1 px par relevé (2 px si l'intervalle est long) : la largeur du graphique
+        // devient une fenêtre de temps fixe, donc les courbes défilent vraiment.
+        let pps: CGFloat = s.interval >= 5 ? 2 : 1
+        v.pxPerSample = pps
+        let width = max(60, v.bounds.width - GraphsView.pad * 2)
+        let visible = max(2, Int(width / pps))
+        let shown = min(sCPU.count, visible)
+        let secs = Double(shown) * s.interval
+        v.timeLeft = secs >= 90 ? "−\(Int(secs / 60)) min" : "−\(Int(secs)) s"
         let span = Int(Double(sCPU.count) * s.interval / 60.0)
-        v.footLeft = span > 0 ? "historique \(span) min" : "démarrage"
+        v.footLeft = span > 0 ? "fenêtre \(Int(secs / 60) > 0 ? "\(Int(secs / 60)) min" : "\(Int(secs)) s") · historique \(span) min" : "démarrage"
         v.footRight = "\(APP_VERSION) · clic droit = réglages"
         v.needsDisplay = true
         _ = hadTemps
