@@ -12,13 +12,6 @@ import AppKit
 // ==========================================================================
 
 let APP_VERSION = "v1.4"
-
-// Active l'app (accessory) avant alerte modale ou menu contextuel : sans
-// cela, une NSAlert lancée depuis un panneau non-activant peut rester
-// derrière les autres fenêtres et son runModal() bloque alors tous les menus.
-func activateApp() {
-    if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
-}
 let MAX_POINTS = 3600
 let CONFIG_DIR = NSHomeDirectory() + "/.syspulse"
 let CONFIG_PATH = CONFIG_DIR + "/config.json"
@@ -139,8 +132,10 @@ func diagLog(_ s: String) {
 }
 
 func pinLevel(_ mode: String) -> NSWindow.Level {
+    // Au-dessus des icônes du bureau mais sous les fenêtres normales : si l'on
+    // reste au niveau exact du Finder, c'est le bureau qui avale les clics droit.
     mode == "desktop"
-        ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)))
+        ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         : .floating
 }
 
@@ -483,7 +478,6 @@ final class GraphsView: NSView {
     var footRight = ""
     var timeLeft = ""
     var pxPerSample: CGFloat = 1
-    var gaugeMode = false
 
     static let headerH: CGFloat = 40
     static let footerH: CGFloat = 16
@@ -492,21 +486,6 @@ final class GraphsView: NSView {
 
     override func draw(_ dirty: NSRect) {
         let b = bounds
-        if gaugeMode {
-            // Mode Aiguille : en-tête compact + cadrans alignés horizontalement.
-            text(title, at: NSPoint(x: Self.pad, y: b.height - 17), size: 11, color: .white, mono: false, bold: true)
-            textRight(status, rightX: b.width - Self.pad, y: b.height - 17, size: 9,
-                      color: statusOK ? NSColor(srgbRed: 0.35, green: 0.9, blue: 0.5, alpha: 1)
-                                      : NSColor(srgbRed: 0.96, green: 0.42, blue: 0.36, alpha: 1), mono: false)
-            let n = max(1, panes.count)
-            let cellW = (b.width - Self.pad * 2) / CGFloat(n)
-            let top = b.height - 24
-            for (i, p) in panes.enumerated() {
-                drawGauge(NSRect(x: b.minX + Self.pad + CGFloat(i) * cellW,
-                                 y: Self.footerH, width: cellW, height: top - Self.footerH), p)
-            }
-            return
-        }
         let n = max(1, panes.count)
         let avail = b.height - Self.headerH - Self.footerH - Self.gap * CGFloat(n - 1)
         let paneH = max(34, avail / CGFloat(n))
@@ -632,69 +611,8 @@ final class GraphsView: NSView {
         a.draw(at: NSPoint(x: rightX - a.size().width, y: y))
     }
 
-    private func textCenter(_ s: String, cx: CGFloat, y: CGFloat, size: CGFloat, color: NSColor,
-                            mono: Bool = true, bold: Bool = false) {
-        let a = NSAttributedString(string: s, attributes: [.font: font(size, mono: mono, bold: bold),
-                                                          .foregroundColor: color])
-        a.draw(at: NSPoint(x: cx - a.size().width / 2, y: y))
-    }
-
-    // Cadran à aiguille : arc de 240° (210° → −30°), valeur mesurée au centre.
-    private func drawGauge(_ cell: NSRect, _ p: PaneSpec) {
-        let bg = NSBezierPath(roundedRect: cell.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8)
-        NSColor(white: 1, alpha: 0.05).setFill()
-        bg.fill()
-
-        var frac = 0.0
-        let lasts = p.lines.compactMap { $0.series.last }
-        if let mx = lasts.max(), p.scaleMax > 0 { frac = max(0, min(1, mx / p.scaleMax)) }
-        var valText = p.bigValue
-        if valText.isEmpty {
-            valText = lasts.max().map { nf($0, 0) + "°" } ?? "—"
-        }
-        let color = p.lines.first?.color ?? NSColor.white
-
-        let radius = min(cell.width * 0.40, cell.height * 0.40)
-        let ctr = NSPoint(x: cell.midX, y: cell.minY + cell.height * 0.50)
-        let track = NSBezierPath()
-        track.appendArc(withCenter: ctr, radius: radius, startAngle: 210, endAngle: -30, clockwise: true)
-        track.lineWidth = 5
-        track.lineCapStyle = .round
-        NSColor(white: 1, alpha: 0.14).setStroke()
-        track.stroke()
-        if frac > 0.004 {
-            let val = NSBezierPath()
-            val.appendArc(withCenter: ctr, radius: radius, startAngle: 210,
-                          endAngle: 210 - 240 * CGFloat(frac), clockwise: true)
-            val.lineWidth = 5
-            val.lineCapStyle = .round
-            color.setStroke()
-            val.stroke()
-        }
-        let ang = (210.0 - 240.0 * frac) * Double.pi / 180.0
-        let tip = NSPoint(x: ctr.x + CGFloat(cos(ang)) * (radius - 7),
-                          y: ctr.y + CGFloat(sin(ang)) * (radius - 7))
-        let needle = NSBezierPath()
-        needle.move(to: ctr)
-        needle.line(to: tip)
-        needle.lineWidth = 2
-        NSColor(white: 1, alpha: 0.85).setStroke()
-        needle.stroke()
-        NSColor(white: 1, alpha: 0.9).setFill()
-        NSBezierPath(ovalIn: NSRect(x: ctr.x - 3, y: ctr.y - 3, width: 6, height: 6)).fill()
-
-        textCenter(valText, cx: ctr.x, y: ctr.y - radius * 0.66 - 7, size: 12, color: color, bold: true)
-        textCenter(p.title, cx: cell.midX, y: cell.minY + 1, size: 7.5,
-                   color: NSColor(white: 1, alpha: 0.5), mono: false)
-    }
-
     override func rightMouseDown(with event: NSEvent) {
-        guard let m = menu else { return }
-        // Sans activation, le menu d'un panneau borderless non-activant en
-        // niveau bureau peut ne jamais s'afficher une fois qu'une autre app
-        // est active (le popup échoue en silence et l'état se dégrade).
-        activateApp()
-        NSMenu.popUpContextMenu(m, with: event, for: self)
+        if let m = menu { NSMenu.popUpContextMenu(m, with: event, for: self) }
     }
 }
 
@@ -879,12 +797,11 @@ final class Monitor: NSObject {
         v.statusOK = statusOK
         let hadTemps = !v.panes.isEmpty
         v.panes = buildPanes()
-        // Fenêtre de temps visible : 60 s au plus (demande utilisateur). Les
-        // px par relevé s'ajustent pour que la minute remplisse la largeur.
-        let maxSamples = max(2, Int(60.0 / s.interval))
-        let width = max(60, v.bounds.width - GraphsView.pad * 2)
-        let pps = max(CGFloat(1), width / CGFloat(maxSamples))
+        // 1 px par relevé (2 px si l'intervalle est long) : la largeur du graphique
+        // devient une fenêtre de temps fixe, donc les courbes défilent vraiment.
+        let pps: CGFloat = s.interval >= 5 ? 2 : 1
         v.pxPerSample = pps
+        let width = max(60, v.bounds.width - GraphsView.pad * 2)
         let visible = max(2, Int(width / pps))
         let shown = min(sCPU.count, visible)
         let secs = Double(shown) * s.interval
@@ -892,7 +809,6 @@ final class Monitor: NSObject {
         let span = Int(Double(sCPU.count) * s.interval / 60.0)
         v.footLeft = span > 0 ? "fenêtre \(Int(secs / 60) > 0 ? "\(Int(secs / 60)) min" : "\(Int(secs)) s") · historique \(span) min" : "démarrage"
         v.footRight = "\(APP_VERSION) · clic droit = réglages"
-        v.gaugeMode = s.sizeIndex == 4
         v.needsDisplay = true
         _ = hadTemps
     }
@@ -914,35 +830,19 @@ final class WidgetPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var panel: WidgetPanel!
     var view: GraphsView!
+    var statusItem: NSStatusItem?
+    var menuRoot: NSMenu?
     let monitor = Monitor()
     var watchdog: Timer?
     var lastTempCount = 0
 
-    let widths: [CGFloat] = [260, 380, 470, 620, 0]   // index 4 = Aiguille (largeur dynamique)
-    let paneHeights: [CGFloat] = [56, 76, 96, 124, 118]
-    let sizeNames = ["Mini", "Petite", "Moyenne", "Grande", "Aiguille"]
-    static let gaugeIndex = 4
-
-    func targetWidth() -> CGFloat {
-        let i = min(max(Settings.shared.sizeIndex, 0), widths.count - 1)
-        if i == Self.gaugeIndex {
-            let n = CGFloat(monitor.paneCount)
-            let w = 118 * n + 24
-            return min(max(240, w), (NSScreen.main?.frame.width ?? 1400) - 60)
-        }
-        return widths[i]
-    }
+    let widths: [CGFloat] = [380, 470, 620]
+    let paneHeights: [CGFloat] = [76, 96, 124]
+    let sizeNames = ["Petite", "Moyenne", "Grande"]
 
     func applicationDidFinishLaunching(_ note: Notification) {
         Settings.shared.load()
-        // Migration v1.4 : deux nouvelles tailles (Mini devant, Aiguille après)
-        // → les anciens indices 0/1/2 décalent de +1, une seule fois.
-        if !UserDefaults.standard.bool(forKey: "syspulse.sizeMigrated") {
-            Settings.shared.sizeIndex = min(max(Settings.shared.sizeIndex, 0), 2) + 1
-            Settings.shared.save()
-            UserDefaults.standard.set(true, forKey: "syspulse.sizeMigrated")
-        }
-        let w = targetWidth()
+        let w = widths[min(max(Settings.shared.sizeIndex, 0), widths.count - 1)]
         let start = NSRect(x: 0, y: 0, width: w, height: targetHeight())
 
         view = GraphsView(frame: NSRect(origin: .zero, size: start.size))
@@ -971,6 +871,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         monitor.attach(view)
         monitor.onLayoutChange = { [weak self] in self?.applySize() }
+        makeStatusItem()
         rebuildMenu()
         restorePosition()
         panel.orderFrontRegardless()
@@ -1004,20 +905,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func targetHeight() -> CGFloat {
         let n = CGFloat(monitor.paneCount)
-        let i = min(max(Settings.shared.sizeIndex, 0), paneHeights.count - 1)
-        let h: CGFloat
-        if i == Self.gaugeIndex {
-            h = 26 + paneHeights[i] + GraphsView.footerH
-        } else {
-            h = GraphsView.headerH + GraphsView.footerH + n * paneHeights[i] + max(0, n - 1) * GraphsView.gap
-        }
+        let ph = paneHeights[min(max(Settings.shared.sizeIndex, 0), paneHeights.count - 1)]
+        let h = GraphsView.headerH + GraphsView.footerH + n * ph + max(0, n - 1) * GraphsView.gap
         let cap = (NSScreen.main?.frame.height ?? 900) - 80
         return min(h, cap)
     }
 
     func applySize() {
         guard panel != nil else { return }
-        let w = targetWidth()
+        let w = widths[min(max(Settings.shared.sizeIndex, 0), widths.count - 1)]
         let h = targetHeight()
         var f = panel.frame
         let top = f.maxY
@@ -1144,6 +1040,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(sizeItem)
 
         menu.addItem(.separator())
+        menu.addItem(item("Afficher / masquer le widget", #selector(toggleVisible)))
         menu.addItem(item("Effacer l'historique", #selector(clearHistory)))
         let auto = item("Lancer au démarrage de session", #selector(toggleAutoStart))
         auto.state = FileManager.default.fileExists(atPath: LAUNCH_AGENT) ? .on : .off
@@ -1153,6 +1050,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(quit)
 
         view.menu = menu
+        menuRoot = menu
+        statusItem?.menu = menu
+        statusItem?.button?.toolTip = "SysPulse — \(Settings.shared.active.display)"
+    }
+
+    /** Icône dans la barre des menus : le clic gauche ouvre le même menu,
+     *  accessible même quand le widget est calé sur le bureau. */
+    func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            if let img = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "SysPulse") {
+                img.isTemplate = true
+                button.image = img
+            } else {
+                button.title = "◷"
+            }
+            button.toolTip = "SysPulse — \(Settings.shared.active.display)"
+        }
+        statusItem = item
+        diagLog("statusItem: visible=\(item.isVisible) longueur=\(item.length) button=\(item.button?.frame ?? .zero) image=\(item.button?.image != nil)")
+    }
+
+    @objc func toggleVisible() {
+        if panel.isVisible { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
     }
 
     func item(_ title: String, _ sel: Selector) -> NSMenuItem {
@@ -1257,7 +1178,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.informativeText = "La cible est supprimée de \(CONFIG_PATH)."
         alert.addButton(withTitle: "Retirer")
         alert.addButton(withTitle: "Annuler")
-        activateApp()
         if alert.runModal() == .alertFirstButtonReturn {
             s.targets.remove(at: min(max(s.activeIndex, 0), s.targets.count - 1))
             s.activeIndex = 0
@@ -1290,7 +1210,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Ajouter")
         alert.addButton(withTitle: "Annuler")
         alert.window.initialFirstResponder = fHost
-        activateApp()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let host = fHost.stringValue.trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty else { return }
@@ -1339,17 +1258,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 // --------------------------------------------------------------------------
 
 let app = NSApplication.shared
-
-// Instance unique : un doublon (relance du launchd + ouverture manuelle) fait
-// se chevaucher deux panneaux identiques et rend le clic droit imprévisible.
-let me = ProcessInfo.processInfo.processIdentifier
-let others = NSRunningApplication.runningApplications(withBundleIdentifier: "fr.syspulse.widget")
-    .filter { $0.processIdentifier != me }
-if let first = others.first {
-    first.activate()
-    exit(0)
-}
-
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
