@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP=SysPulse
-VERSION="v1.3"
+VERSION="v1.4"
 BUILD=build
 APPDIR="$BUILD/$APP.app"
 ARCH="$(uname -m)"
@@ -47,10 +47,17 @@ codesign --force --deep --sign - "$APPDIR" >/dev/null 2>&1 || codesign --force -
 
 echo "[4/4] installation dans ~/Applications"
 mkdir -p "$HOME/Applications"
+# Décharger le launch agent AVANT de tuer : sinon KeepAlive relance
+# l'instance tuée et le `open` final crée un doublon (deux panneaux
+# superposés, clic droit imprévisible).
+AGENT="$HOME/Library/LaunchAgents/fr.syspulse.widget.plist"
+launchctl bootout "gui/$(id -u)/fr.syspulse.widget" >/dev/null 2>&1 || true
 osascript -e "tell application \"$APP\" to quit" >/dev/null 2>&1 || true
 pkill -x "$APP" >/dev/null 2>&1 || true
 sleep 0.5
 rm -rf "$HOME/Applications/$APP.app"
 cp -R "$APPDIR" "$HOME/Applications/"
 open "$HOME/Applications/$APP.app"
+# Ré-activer l'agent de démarrage s'il était installé.
+[ -f "$AGENT" ] && launchctl bootstrap "gui/$(id -u)" "$AGENT" >/dev/null 2>&1 || true
 echo "OK — $HOME/Applications/$APP.app ($VERSION)"
