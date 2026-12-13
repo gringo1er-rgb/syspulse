@@ -16,7 +16,7 @@ cd ~/SysPulse && ./build.sh
 ```
 
 L'app est produite dans `~/Applications/SysPulse.app` et lancée. Le pied du panneau
-affiche la version (`v1.2`) : c'est le repère pour vérifier que c'est bien le binaire
+affiche la version (`v1.4`) : c'est le repère pour vérifier que c'est bien le binaire
 fraîchement compilé qui tourne (`build.sh` quitte l'ancienne instance avant d'ouvrir).
 
 Premier lancement d'un `.app` copié/AirDropé :  → **Réglages Système → Confidentialité
@@ -90,13 +90,14 @@ elle est courte ou de s'écraser quand elle est longue. Le pied résume
 
 ## Utilisation
 
-- **Icône dans la barre des menus** (symbole pouls cardiaque) : le clic gauche ouvre
-  le menu complet, même quand le widget est masqué ou calé sur le bureau. Elle permet
-  aussi d'afficher/masquer le panneau.
+- **Icône dans la barre des menus** (symbole pouls) : le clic gauche ouvre le menu
+  complet — pratique quand le widget est masqué ou calé sur le bureau. Le menu
+  contient aussi « Afficher / masquer le widget ».
 - **Clic droit** sur le panneau : `Serveur` (cibles, ajout/retrait, rechargement du
   JSON), `Mesures` (liste à cocher), `Sondes de température` (liste à cocher,
   remplie selon le serveur, + Tout / Tout décocher), `Intervalle`, `Position`,
-  `Taille`, `Effacer l'historique`, `Lancer au démarrage de session`, `Quitter`.
+  `Taille` (Mini · Petite · Moyenne · Grande · **Aiguille** — cadrans à aiguille
+  avec la valeur au centre), `Effacer l'historique`, `Lancer au démarrage de session`, `Quitter`.
 - **Glisser** n'importe où sur le panneau pour le déplacer ; position mémorisée.
 - **Lancer au démarrage de session** écrit `~/Library/LaunchAgents/fr.syspulse.widget.plist`.
 
@@ -110,7 +111,26 @@ chaque capteur découvert, puis un récap toutes les 30 s environ :
 ```
 
 `tail -20 /tmp/syspulse.log` répond immédiatement à « est-ce que la sonde reçoit
-des données ? ». Historique conservé : 3600 points (≈ 2 h à 2 s d'écart).
+des données ? ». Historique conservé : 3600 points (≈ 2 h à 2 s d'écart) ; la
+fenêtre **affichée** est de 60 s au plus (v1.4), la courbe défile vers la gauche.
+
+## Nouveautés v1.4
+
+- **Clic droit fiable** : le panneau active l'app avant d'afficher le menu (le
+  popup échouait en silence sur un panneau borderless non-activant une fois
+  qu'une autre app était active) ; les alertes d'ajout/retrait de serveur
+  s'activent aussi avant leur `runModal()` (une alerte passée derrière les
+  autres fenêtres bloquait tous les menus).
+- **Instance unique** : un second lancement s'active lui-même et quitte le
+  doublon ; `build.sh` décharge le launch agent avant de tuer l'ancien
+  processus (KeepAlive relançait une instance et `open` en créait une
+  deuxième, les deux panneaux superposés rendaient le clic droit aléatoire).
+- **Tailles** : ajout de **Mini** (260 px) et du mode **Aiguille** — chaque
+  mesure devient un cadran à aiguille (arc 240°, piste grise, valeur au
+  centre), cadrans alignés horizontalement. Les anciennes tailles restent
+  (migration automatique de l'indice sauvegardé).
+- **Échelle de temps** : la fenêtre visible est plafonnée à **60 s** quelle
+  que la taille (les px par relevé s'ajustent pour remplir la largeur).
 
 ## Protocole émis par le serveur
 
@@ -137,9 +157,6 @@ ligne coupée au milieu ne fausse jamais la courbe.
 - Pas de ventilation par cœur ni de courbe par processus (le « qui consomme » d'`nvtop`).
 - `acpitz` est parfois bruité (sauts de plusieurs degrés entre deux relevés) : la
   sonde est disponible mais décochée par défaut.
-- Mode « Sur le bureau (derrière) » : le panneau est calé juste au-dessus des icônes
-  du Finder (niveau `desktopIcon + 1`) pour rester cliquable ; au niveau exact du
-  Finder, c'est le bureau qui absorbait le clic droit (corrigé en v1.4).
 - Reconnexion automatique avec backoff exponentiel (2 → 30 s) quand le SSH meurt :
   code en place, pas testé en conditions réelles de coupure.
 - Pas un widget WidgetKit (Centre de notifications) : ceux-ci exigent Xcode et une
